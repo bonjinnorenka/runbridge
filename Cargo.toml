@@ -35,7 +35,8 @@ lambda_runtime = { version = "1", optional = true }
 aws_lambda_events = { version = "0.17", optional = true }
 
 # Cloud Run関連の依存関係
-actix-web = { version = "4", optional = true }
+# runbridge は actix-web の Cookie API を使わないため、脆弱な cookie 0.16 を引き込む cookies feature は外す
+actix-web = { version = "4.22", optional = true, default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "http2", "unicode", "compat", "ws"] }
 actix-rt = { version = "2", optional = true }
 
 # CGI関連の依存関係
