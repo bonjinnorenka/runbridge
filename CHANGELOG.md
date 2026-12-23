@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Experimental `cloudflare` feature: run on Cloudflare Workers (`wasm32-unknown-unknown`) via `cloudflare::handle_fetch`, with bindings available through `CloudflareRequestExt::cf_env`. See `example/cloudflare_workers`.
+- `example/multicloud_s3`: one S3-compatible (SigV4) handler that runs on Lambda, Cloud Run, CGI and Cloudflare Workers.
 
 ### Changed
 

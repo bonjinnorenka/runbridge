@@ -144,10 +144,14 @@ jobs:
           fi
         done
 
-    - name: Check Cloudflare Workers example (wasm32)
+    - name: Check Cloudflare Workers examples (wasm32)
       run: |
         rustup target add wasm32-unknown-unknown
         cargo check --locked --target wasm32-unknown-unknown --manifest-path example/cloudflare_workers/Cargo.toml
+        cargo check --locked --target wasm32-unknown-unknown --manifest-path example/multicloud_s3/Cargo.toml
+
+    - name: Test multicloud S3 example signatures
+      run: cargo test --locked --lib --manifest-path example/multicloud_s3/Cargo.toml
 
     - name: Check examples in examples directory
       run: |
