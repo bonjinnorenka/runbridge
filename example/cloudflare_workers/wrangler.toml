@@ -1,0 +1,11 @@
+name = "runbridge-example"
+main = "build/index.js"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "worker-build --release"
+
+# ローカル検証用。デプロイ時は `wrangler kv namespace create KV` の id に置き換える
+[[kv_namespaces]]
+binding = "KV"
+id = "local-only"

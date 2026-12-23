@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental `cloudflare` feature: run on Cloudflare Workers (`wasm32-unknown-unknown`) via `cloudflare::handle_fetch`, with bindings available through `CloudflareRequestExt::cf_env`. See `example/cloudflare_workers`.
+
+### Changed
+
+- `tokio` and `env_logger` are now dependencies of non-wasm targets only, so the core builds on `wasm32-unknown-unknown`.
+
 ## [0.2.0] - 2026-04-03
 
 ### Added
