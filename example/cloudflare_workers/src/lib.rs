@@ -69,6 +69,13 @@ fn build_app() -> RunBridge {
                 .with_header("ETag", "\"v1\"")
                 .with_body("ignored"))
         }))
+        // Workers が受け付けない 200〜599 以外のステータスは 500 として返る
+        .handler(handler::get("/status/{code}", |req: Request| {
+            let code = req.path_params["code"]
+                .parse()
+                .map_err(|_| Error::ValidationError("invalid status code".into()))?;
+            Ok(Response::new(code).with_body("body"))
+        }))
         // 圧縮済みの body はそのまま送られる
         .handler(handler::get("/precompressed", |_req: Request| {
             Ok(Response::ok()

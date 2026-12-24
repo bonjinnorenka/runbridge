@@ -108,15 +108,24 @@ fn convert_response(response: Response) -> worker::Result<worker::Response> {
         headers.append("Set-Cookie", &cookie.to_header_value())?;
     }
 
+    // 範囲外のステータスでは Response コンストラクタが例外を投げ、worker crate の unwrap で
+    // panic して処理中の他のリクエストも巻き込むため、500 に置き換える
+    let status = if (200..=599).contains(&response.status) {
+        response.status
+    } else {
+        warn!("Unsupported status {} replaced with 500", response.status);
+        500
+    };
+
     let mut builder = worker::Response::builder()
-        .with_status(response.status)
+        .with_status(status)
         .with_headers(headers);
     // body はハンドラーがエンコード済み。既定の Automatic では Workers がもう一度圧縮してしまう
     if response.headers.contains_key("content-encoding") {
         builder = builder.with_encode_body(EncodeBody::Manual);
     }
     // これらのステータスに body を渡すと、空でも Response コンストラクタが例外を投げる
-    let null_body = matches!(response.status, 101 | 204 | 205 | 304);
+    let null_body = matches!(status, 204 | 205 | 304);
     Ok(match response.body {
         Some(body) if !null_body && !body.is_empty() => builder.fixed(body.into()),
         _ => builder.empty(),
