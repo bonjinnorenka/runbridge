@@ -432,7 +432,10 @@ impl RunBridge {
             Err(error) => self.error_handler.handle(&error_request, &error).await,
         };
 
-        if is_head_request {
+        // 本文を持てないステータス。残すと actix-web はそのまま送信して keep-alive 接続の
+        // 次の応答を壊し、Workers は例外を投げる
+        let is_null_body_status = matches!(response.status, 204 | 205 | 304);
+        if is_head_request || is_null_body_status {
             response.body = None;
         }
 
