@@ -32,15 +32,19 @@ compile_error!(
 #[cfg(all(
     not(feature = "lambda"),
     not(feature = "cloud_run"),
-    not(feature = "cgi")
+    not(feature = "cgi"),
+    not(feature = "cloudflare")
 ))]
-#[deprecated(note = "No target feature enabled. Enable one of: 'lambda', 'cloud_run', or 'cgi'.")]
+#[deprecated(
+    note = "No target feature enabled. Enable one of: 'lambda', 'cloud_run', 'cgi', or 'cloudflare'."
+)]
 pub const _RUNBRIDGE_NO_TARGET_FEATURE_WARNING: () = ();
 
 #[cfg(all(
     not(feature = "lambda"),
     not(feature = "cloud_run"),
-    not(feature = "cgi")
+    not(feature = "cgi"),
+    not(feature = "cloudflare")
 ))]
 #[allow(deprecated)]
 const _: () = {
@@ -62,6 +66,10 @@ pub mod cloudrun;
 
 #[cfg(feature = "cgi")]
 pub mod cgi;
+
+// --all-features のネイティブテストを壊さないよう wasm32 に限定する
+#[cfg(all(feature = "cloudflare", target_arch = "wasm32"))]
+pub mod cloudflare;
 
 pub use common::*;
 pub use cors::*;

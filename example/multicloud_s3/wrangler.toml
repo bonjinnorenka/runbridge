@@ -1,0 +1,13 @@
+name = "runbridge-multicloud-s3"
+main = "build/index.js"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "worker-build --release"
+
+[vars]
+S3_ENDPOINT = "http://127.0.0.1:7070"
+S3_REGION = "ap-northeast-1"
+S3_BUCKET = "example"
+
+# キーはここに書かず、ローカルは .dev.vars、本番は `wrangler secret put` で渡す

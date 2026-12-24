@@ -253,7 +253,24 @@ HOST="${RUNTIME_HOST}" PORT="${RUNTIME_PORT}" RESP_DIR="${TEMP_DIR}" \
   python3 "${TEMP_DIR}/runtime_mock.py" >"${TEMP_DIR}/runtime_mock.log" 2>&1 &
 RUNTIME_PID=$!
 
-sleep 1
+# モックが待ち受けを開始するまで待つ（固定の sleep では起動が間に合わないことがある）
+MOCK_READY=false
+for _ in $(seq 1 300); do
+  if ! kill -0 "${RUNTIME_PID}" >/dev/null 2>&1; then
+    break
+  fi
+  if (exec 3<>"/dev/tcp/${RUNTIME_HOST}/${RUNTIME_PORT}") 2>/dev/null; then
+    MOCK_READY=true
+    break
+  fi
+  sleep 0.1
+done
+
+if [[ "${MOCK_READY}" != true ]]; then
+  echo -e "${RED}エラー: Lambda Runtimeモックが起動しませんでした${NC}"
+  cat "${TEMP_DIR}/runtime_mock.log"
+  exit 1
+fi
 
 # 3) バイナリ実行（一定時間後に終了）
 echo -e "${BLUE}Lambda バイナリを起動してイベントを処理します...${NC}"

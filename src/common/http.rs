@@ -523,10 +523,17 @@ impl Request {
 
     /// リクエストボディがgzipエンコードされている場合は解凍する
     pub fn decompress_gzip_body(&mut self) -> Result<(), Error> {
+        self.decompress_gzip_body_with_limit(get_max_body_size())
+    }
+
+    /// 解凍後のサイズ上限を指定して解凍する（環境変数を読めないプラットフォーム向け）
+    pub(crate) fn decompress_gzip_body_with_limit(
+        &mut self,
+        max_body_size: usize,
+    ) -> Result<(), Error> {
         if let Some(encoding) = self.headers.get("content-encoding") {
             if encoding.eq_ignore_ascii_case("gzip") {
                 if let Some(body_data) = &self.body {
-                    let max_body_size = get_max_body_size();
                     let mut decoder = GzDecoder::new(body_data.as_ref());
                     let mut decompressed = Vec::new();
                     let mut buffer = [0u8; 8192];

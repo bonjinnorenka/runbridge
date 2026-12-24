@@ -121,6 +121,8 @@ jobs:
       run: |
         echo "Building examples..."
         for example_dir in example/*; do
+          # wasm32 専用のため下の専用ステップで確認する
+          [ "$example_dir" = "example/cloudflare_workers" ] && continue
           if [ -d "$example_dir" ] && [ -f "$example_dir/Cargo.toml" ]; then
             echo "Building example: $(basename $example_dir)"
             cd "$example_dir"
@@ -141,6 +143,15 @@ jobs:
             cd - > /dev/null
           fi
         done
+
+    - name: Check Cloudflare Workers examples (wasm32)
+      run: |
+        rustup target add wasm32-unknown-unknown
+        cargo check --locked --target wasm32-unknown-unknown --manifest-path example/cloudflare_workers/Cargo.toml
+        cargo check --locked --target wasm32-unknown-unknown --manifest-path example/multicloud_s3/Cargo.toml
+
+    - name: Test multicloud S3 example signatures
+      run: cargo test --locked --lib --manifest-path example/multicloud_s3/Cargo.toml
 
     - name: Check examples in examples directory
       run: |
