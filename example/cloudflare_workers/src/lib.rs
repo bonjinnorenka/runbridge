@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 use worker::send::IntoSendFuture;
 use worker::{event, Context, Env};
 
+/// `hello gzip` を gzip 圧縮したもの
+const HELLO_GZIP: &[u8] = &[
+    0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57,
+    0x48, 0xaf, 0xca, 0x2c, 0x00, 0x00, 0x19, 0x6a, 0xd2, 0xdf, 0x0a, 0x00, 0x00, 0x00,
+];
+
 struct AppState {
     greeting: &'static str,
 }
@@ -56,6 +62,19 @@ fn build_app() -> RunBridge {
         }))
         .handler(handler::get("/empty", |_req: Request| {
             Ok(Response::no_content())
+        }))
+        // body を付けてはいけないステータスに body が付いていても 304 として返る
+        .handler(handler::get("/not-modified", |_req: Request| {
+            Ok(Response::new(304)
+                .with_header("ETag", "\"v1\"")
+                .with_body("ignored"))
+        }))
+        // 圧縮済みの body はそのまま送られる
+        .handler(handler::get("/precompressed", |_req: Request| {
+            Ok(Response::ok()
+                .with_header("Content-Type", "text/plain")
+                .with_header("Content-Encoding", "gzip")
+                .with_body(HELLO_GZIP))
         }))
         // body のデシリアライズ + 再シリアライズ
         .handler(handler::post(

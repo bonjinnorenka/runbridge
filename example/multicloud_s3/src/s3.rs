@@ -150,7 +150,8 @@ impl S3Config {
             request = request.header(name, value);
         }
         if has_body {
-            request = request.body(body);
+            // 空の body では自動で付かず、S3 が 411 を返すため明示する
+            request = request.header("content-length", body.len()).body(body);
         }
         let response = request.send().await?;
         Ok((response.status().as_u16(), response.bytes().await?))
@@ -209,5 +210,62 @@ mod tests {
             header_signature(&config(Some("to/ken+=="))),
             "7306eee6957f3e46ce14f00cf250d0786077a318b2989b86de9cec847d26f553"
         );
+    }
+
+    /// リクエストを 1 件だけ受けて `response` を返し、受け取ったヘッダー部を返すサーバー
+    async fn serve_once(response: Vec<u8>) -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let request = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut received = Vec::new();
+            while !received.windows(4).any(|w| w == b"\r\n\r\n") {
+                assert_ne!(socket.read_buf(&mut received).await.unwrap(), 0);
+            }
+            socket.write_all(&response).await.unwrap();
+            String::from_utf8_lossy(&received).to_lowercase()
+        });
+        (endpoint, request)
+    }
+
+    #[tokio::test]
+    async fn empty_put_sends_content_length() {
+        let (endpoint, request) =
+            serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+        let config = S3Config {
+            endpoint,
+            ..config(None)
+        };
+        let (status, _) = config
+            .send(Method::PUT, "empty", Bytes::new())
+            .await
+            .unwrap();
+        assert_eq!(status, 200);
+        let request = request.await.unwrap();
+        assert_eq!(request.matches("content-length: 0\r\n").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn gzip_object_is_decoded_like_workers() {
+        // `hello gzip` を gzip 圧縮したもの
+        let body: &[u8] = &[
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xcb, 0x48, 0xcd, 0xc9,
+            0xc9, 0x57, 0x48, 0xaf, 0xca, 0x2c, 0x00, 0x00, 0x19, 0x6a, 0xd2, 0xdf, 0x0a, 0x00,
+            0x00, 0x00,
+        ];
+        let mut response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        response.extend_from_slice(body);
+        let (endpoint, _request) = serve_once(response).await;
+        let config = S3Config {
+            endpoint,
+            ..config(None)
+        };
+        let (_, body) = config.send(Method::GET, "gz", Bytes::new()).await.unwrap();
+        assert_eq!(body, "hello gzip");
     }
 }

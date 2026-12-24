@@ -3,14 +3,15 @@
 //! `wasm32-unknown-unknown` + workers-rs (`worker` crate) 上で動作する。
 //! サーバーを起動する `run_*` ではなく、`#[event(fetch)]` から呼ぶ変換関数を提供する。
 
+use futures_util::StreamExt;
 use log::{info, warn};
 use std::str::FromStr;
 use worker::send::SendWrapper;
-use worker::{Context, Env, Headers};
+use worker::{js_sys, Context, EncodeBody, Env, Headers};
 
+use crate::common::utils::{parse_max_body_size, MAX_BODY_SIZE_ENV};
 use crate::common::{
-    get_max_body_size, parse_cookie_header, parse_query_string, HeaderMap, Method, Request,
-    Response,
+    parse_cookie_header, parse_query_string, HeaderMap, Method, Request, Response,
 };
 use crate::error::Error;
 use crate::RunBridge;
@@ -33,8 +34,16 @@ impl CloudflareRequestExt for Request {
     }
 }
 
-fn check_body_size(len: usize) -> Result<(), Error> {
-    let max = get_max_body_size();
+/// Workers では `std::env` が使えないため、バインディングから上限を読む
+///
+/// wrangler の vars は文字列と数値のどちらでも書けるので両方を受け付ける。
+fn max_body_size(env: &Env) -> usize {
+    let value = js_sys::Reflect::get(env, &MAX_BODY_SIZE_ENV.into()).ok();
+    let value = value.and_then(|v| v.as_string().or_else(|| v.as_f64().map(|n| n.to_string())));
+    parse_max_body_size(value.as_deref())
+}
+
+fn check_body_size(len: usize, max: usize) -> Result<(), Error> {
     if len > max {
         return Err(Error::PayloadTooLarge(format!(
             "Body too large (>{} bytes)",
@@ -44,7 +53,20 @@ fn check_body_size(len: usize) -> Result<(), Error> {
     Ok(())
 }
 
-async fn convert_request(req: &mut worker::Request) -> Result<Request, Error> {
+/// 上限を超えた時点で読み込みを打ち切り、残りをメモリに載せない
+async fn read_body(req: &mut worker::Request, max: usize) -> Result<Vec<u8>, Error> {
+    let read_error = |err: worker::Error| Error::InvalidRequestBody(err.to_string());
+    let mut stream = req.stream().map_err(read_error)?;
+    let mut body = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(read_error)?;
+        check_body_size(body.len() + chunk.len(), max)?;
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+async fn convert_request(req: &mut worker::Request, max_body: usize) -> Result<Request, Error> {
     let method_name = req.inner().method();
     let method = Method::from_str(&method_name).map_err(|_| {
         Error::InvalidRequestBody(format!("Unsupported HTTP method: {}", method_name))
@@ -65,20 +87,15 @@ async fn convert_request(req: &mut worker::Request) -> Result<Request, Error> {
     }
 
     if req.inner().body().is_some() {
-        // 巨大な body を wasm メモリへコピーする前に Content-Length で弾く
+        // Content-Length で分かる場合は読み始める前に弾く
         if let Some(len) = headers.get("content-length").and_then(|v| v.parse().ok()) {
-            check_body_size(len)?;
+            check_body_size(len, max_body)?;
         }
-        let bytes = req
-            .bytes()
-            .await
-            .map_err(|err| Error::InvalidRequestBody(err.to_string()))?;
-        check_body_size(bytes.len())?;
-        request.body = Some(bytes.into());
+        request.body = Some(read_body(req, max_body).await?.into());
     }
 
     request.headers = headers;
-    request.decompress_gzip_body()?;
+    request.decompress_gzip_body_with_limit(max_body)?;
     Ok(request)
 }
 
@@ -91,12 +108,17 @@ fn convert_response(response: Response) -> worker::Result<worker::Response> {
         headers.append("Set-Cookie", &cookie.to_header_value())?;
     }
 
-    let builder = worker::Response::builder()
+    let mut builder = worker::Response::builder()
         .with_status(response.status)
         .with_headers(headers);
-    // 204 等の null body status に空配列を渡すと Response コンストラクタが例外を投げる
+    // body はハンドラーがエンコード済み。既定の Automatic では Workers がもう一度圧縮してしまう
+    if response.headers.contains_key("content-encoding") {
+        builder = builder.with_encode_body(EncodeBody::Manual);
+    }
+    // これらのステータスに body を渡すと、空でも Response コンストラクタが例外を投げる
+    let null_body = matches!(response.status, 101 | 204 | 205 | 304);
     Ok(match response.body {
-        Some(body) if !body.is_empty() => builder.fixed(body.into()),
+        Some(body) if !null_body && !body.is_empty() => builder.fixed(body.into()),
         _ => builder.empty(),
     })
 }
@@ -108,7 +130,7 @@ pub async fn handle_fetch(
     env: Env,
     _ctx: Context,
 ) -> worker::Result<worker::Response> {
-    let mut request = match convert_request(&mut req).await {
+    let mut request = match convert_request(&mut req, max_body_size(&env)).await {
         Ok(request) => request,
         Err(err) => {
             warn!("Failed to convert Workers request: {}", err);

@@ -21,9 +21,10 @@ hmac = "0.12"
 sha2 = "0.10"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# gzip / brotli: Workers の fetch は自動で展開するため、ネイティブでも展開して結果を揃える
 runbridge = { path = "../..", default-features = false }
 env_logger = "0.11"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["brotli", "gzip", "rustls-tls"] }
 tokio = { version = "1", features = ["full"] }
 
 # wasm32 では常に Cloudflare Workers 向けにビルドする

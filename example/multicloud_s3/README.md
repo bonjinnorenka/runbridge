@@ -42,4 +42,6 @@ npx wrangler@4 dev
 node verify/smoke.mjs http://127.0.0.1:8080 http://127.0.0.1:8787
 ```
 
+`Content-Encoding: gzip` / `br` 付きで保存されたオブジェクトは、どの環境でも `GET /objects/{key}` では展開済みの内容を返します(Workers の `fetch` が自動で展開するため、ネイティブ側を合わせています)。
+
 大きいファイルは署名付き URL で直接やり取りしてください。RunBridge は body 全体をメモリに載せ、受信は既定で 5MB までです。

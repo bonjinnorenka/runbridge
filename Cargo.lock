@@ -2155,6 +2155,7 @@ dependencies = [
  "chrono",
  "env_logger",
  "flate2",
+ "futures-util",
  "httpmock",
  "lambda_runtime",
  "log",

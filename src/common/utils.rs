@@ -70,9 +70,15 @@ pub fn parse_query_string(query_string: &str) -> QueryMap {
 /// リクエストボディの最大サイズ（バイト）を取得する
 /// 優先順位: 環境変数 `RUNBRIDGE_MAX_BODY_SIZE` -> デフォルト 5MB
 pub fn get_max_body_size() -> usize {
+    parse_max_body_size(env::var(MAX_BODY_SIZE_ENV).ok().as_deref())
+}
+
+pub(crate) const MAX_BODY_SIZE_ENV: &str = "RUNBRIDGE_MAX_BODY_SIZE";
+
+/// 設定値を解釈する。未設定・不正な値の場合はデフォルト 5MB
+pub(crate) fn parse_max_body_size(value: Option<&str>) -> usize {
     const DEFAULT_MAX_SIZE: usize = 5 * 1024 * 1024;
-    env::var("RUNBRIDGE_MAX_BODY_SIZE")
-        .ok()
+    value
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(DEFAULT_MAX_SIZE)
 }

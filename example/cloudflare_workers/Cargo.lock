@@ -720,6 +720,7 @@ dependencies = [
  "chrono",
  "env_logger",
  "flate2",
+ "futures-util",
  "log",
  "mime_guess",
  "regex",
