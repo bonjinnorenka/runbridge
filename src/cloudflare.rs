@@ -124,10 +124,8 @@ fn convert_response(response: Response) -> worker::Result<worker::Response> {
     if response.headers.contains_key("content-encoding") {
         builder = builder.with_encode_body(EncodeBody::Manual);
     }
-    // これらのステータスに body を渡すと、空でも Response コンストラクタが例外を投げる
-    let null_body = matches!(status, 204 | 205 | 304);
     Ok(match response.body {
-        Some(body) if !null_body && !body.is_empty() => builder.fixed(body.into()),
+        Some(body) if !body.is_empty() => builder.fixed(body.into()),
         _ => builder.empty(),
     })
 }

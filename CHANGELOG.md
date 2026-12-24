@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tokio` and `env_logger` are now dependencies of non-wasm targets only, so the core builds on `wasm32-unknown-unknown`.
 
+### Fixed
+
+- Bodies on `204`, `205` and `304` responses are now dropped on every platform. On Cloud Run they were sent as is, which corrupted the next response on a keep-alive connection.
+
 ## [0.2.0] - 2026-04-03
 
 ### Added

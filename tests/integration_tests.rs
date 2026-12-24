@@ -266,6 +266,32 @@ mod tests {
         assert_eq!(method_not_allowed.status, 405);
     }
 
+    #[tokio::test]
+    async fn test_null_body_statuses_drop_body() {
+        let app = RunBridge::builder()
+            .handler(handler::get("/status/{code}", |req: Request| {
+                let code = req.path_params["code"].parse().unwrap();
+                Ok(Response::new(code)
+                    .with_header("ETag", "\"v1\"")
+                    .with_body("body"))
+            }))
+            .build();
+
+        for (code, expected) in [
+            (200, Some(&b"body"[..])),
+            (204, None),
+            (205, None),
+            (304, None),
+        ] {
+            let response = app
+                .handle_request(Request::new(Method::GET, format!("/status/{code}")))
+                .await;
+            assert_eq!(response.status, code);
+            assert_eq!(response.headers.get("ETag"), Some("\"v1\""));
+            assert_eq!(response.body.as_deref(), expected, "status {code}");
+        }
+    }
+
     struct TestMiddleware {
         name: String,
     }

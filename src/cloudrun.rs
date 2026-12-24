@@ -838,4 +838,44 @@ mod tests {
             "204 No Content should remain bodyless even with compression"
         );
     }
+
+    // 本文が残ると actix-web がそのまま送信し、keep-alive 接続の次の応答を壊す
+    #[actix_rt::test]
+    async fn cloud_run_drops_body_on_null_body_statuses() {
+        let app = Arc::new(
+            RunBridge::builder()
+                .handler(handler::get("/status/{code}", |req: crate::Request| {
+                    let code = req.path_params["code"].parse().unwrap();
+                    Ok(Response::new(code)
+                        .with_header("ETag", "\"v1\"")
+                        .with_body("body"))
+                }))
+                .build(),
+        );
+
+        let service = test::init_service(
+            App::new()
+                .wrap(Compress::default())
+                .app_data(web::Data::new(app))
+                .configure(configure_cloud_run_routes),
+        )
+        .await;
+
+        for (code, expected) in [(200, "body"), (204, ""), (205, ""), (304, "")] {
+            let response = test::call_service(
+                &service,
+                TestRequest::get()
+                    .uri(&format!("/status/{code}"))
+                    .to_request(),
+            )
+            .await;
+
+            assert_eq!(response.status().as_u16(), code);
+            assert_eq!(response.headers().get("ETag").unwrap(), "\"v1\"");
+            let body = actix_web::body::to_bytes(response.into_body())
+                .await
+                .expect("response body must be readable");
+            assert_eq!(body, expected, "status {code}");
+        }
+    }
 }
