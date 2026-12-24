@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Lambda: repeated response headers are now joined with `, ` (`Set-Cookie` goes to `cookies`) instead of being returned in `multiValueHeaders`, which API Gateway ignores for payload format 2.0.
 - `tokio` and `env_logger` are now dependencies of non-wasm targets only, so the core builds on `wasm32-unknown-unknown`.
 
 ### Fixed

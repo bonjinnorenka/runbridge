@@ -6,7 +6,6 @@ use aws_lambda_events::http::header::{HeaderMap as AwsHeaderMap, HeaderName, Hea
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use lambda_runtime::{run, service_fn, Error as LambdaError, LambdaEvent};
 use log::{error, info, warn};
-use std::collections::HashMap;
 use std::str::FromStr;
 
 use crate::common::{
@@ -112,46 +111,39 @@ fn convert_to_apigw_response(response: Response) -> ApiGatewayV2httpResponse {
         (None, false)
     };
 
-    let mut grouped: HashMap<String, (String, Vec<String>)> = HashMap::new();
-    for (key, value) in &response.headers {
-        let lowered = key.to_ascii_lowercase();
-        grouped
-            .entry(lowered)
-            .and_modify(|(_, values)| values.push(value.to_string()))
-            .or_insert_with(|| (key.to_string(), vec![value.to_string()]));
-    }
-
+    // API Gateway は v2.0 の応答の multiValueHeaders を無視する。同名のヘッダーは
+    // カンマ区切りで1つにまとめ、まとめられない Set-Cookie は cookies で返す
     let mut headers = AwsHeaderMap::new();
-    let mut multi_value_headers = AwsHeaderMap::new();
-
-    for (_, (original_name, values)) in grouped {
-        if values.len() == 1 {
-            if let (Ok(header_name), Ok(header_value)) = (
-                HeaderName::try_from(original_name.as_str()),
-                HeaderValue::try_from(values[0].as_str()),
-            ) {
-                headers.insert(header_name, header_value);
-            }
-        } else if let Ok(header_name) = HeaderName::try_from(original_name.as_str()) {
-            for value in values {
-                if let Ok(header_value) = HeaderValue::try_from(value.as_str()) {
-                    multi_value_headers.append(header_name.clone(), header_value);
-                }
-            }
+    let mut cookies = Vec::new();
+    for (key, text) in &response.headers {
+        let (Ok(name), Ok(mut value)) = (HeaderName::try_from(key), HeaderValue::try_from(text))
+        else {
+            continue;
+        };
+        if name == "set-cookie" {
+            cookies.push(text.to_string());
+            continue;
         }
+        if let Some(existing) = headers.get(&name) {
+            let joined = [existing.as_bytes(), b", ", value.as_bytes()].concat();
+            value = HeaderValue::from_bytes(&joined).expect("valid header values stay valid");
+        }
+        headers.insert(name, value);
     }
+    cookies.extend(
+        response
+            .cookies
+            .iter()
+            .map(|cookie| cookie.to_header_value()),
+    );
 
     ApiGatewayV2httpResponse {
         status_code: response.status as i64,
         headers,
-        multi_value_headers,
+        multi_value_headers: AwsHeaderMap::new(),
         body: body.map(Body::Text),
         is_base64_encoded,
-        cookies: response
-            .cookies
-            .into_iter()
-            .map(|cookie| cookie.to_header_value())
-            .collect(),
+        cookies,
     }
 }
 
@@ -255,6 +247,28 @@ mod tests {
             .cookies
             .iter()
             .any(|cookie| cookie.starts_with("theme=dark")));
+    }
+
+    // v2.0 の応答形式に multiValueHeaders はなく、API Gateway は無視する
+    #[test]
+    fn convert_to_apigw_response_joins_repeated_headers() {
+        let response = Response::ok()
+            .append_header("Link", "</a>; rel=preload")
+            .append_header("link", "</b>; rel=preload")
+            .append_header("Set-Cookie", "a=1")
+            .append_header("Set-Cookie", "b=2")
+            .append_header("Set-Cookie", "bad=1\r\nX-Injected: 1")
+            .with_cookie(Cookie::new("c", "3"));
+
+        let converted = convert_to_apigw_response(response);
+
+        assert_eq!(
+            converted.headers.get("link").unwrap(),
+            "</a>; rel=preload, </b>; rel=preload"
+        );
+        assert!(converted.headers.get("set-cookie").is_none());
+        assert_eq!(converted.cookies, ["a=1", "b=2", "c=3"]);
+        assert!(converted.multi_value_headers.is_empty());
     }
 
     #[test]
